@@ -157,7 +157,7 @@ async def test_metadata_retry_schedule_starts_at_first_step(db: asyncpg.Connecti
 @pytest.mark.parametrize("ts", [1e300, 2**62, 1e18])
 async def test_frontend_api_timestamp_out_of_range_is_ignored(ts: float) -> None:
     mint = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
-    respx.get(f"https://frontend-api-v3.pump.fun/coins-v2/{mint}").mock(
+    respx.get(f"https://frontend-api-v3.pump.fun/coins-v3/{mint}").mock(
         return_value=httpx.Response(200, json={"created_timestamp": ts, "creator": "abc"})
     )
     async with httpx.AsyncClient() as http:

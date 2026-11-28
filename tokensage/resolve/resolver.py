@@ -36,6 +36,9 @@ from tokensage.resolve.pump_ca import (
 )
 from tokensage.resolve.pump_event import decode_create_event
 from tokensage.resolve.rpc import RpcError, SolanaRpc
+from tokensage.sources.pumpfun import GONE_S as PUMP_COIN_GONE_S
+from tokensage.sources.pumpfun import URL as PUMP_COIN_URL
+from tokensage.sources.pumpfun import route_gone as pump_route_gone
 
 log = structlog.get_logger("resolve")
 
@@ -248,6 +251,7 @@ PUMP_COINS_TIMEOUT_S = 6.0
 # A 403 is Cloudflare refusing this egress, not the coin: every analysis would ask again and
 # get the same refusal, so the route stays off this long before one probe is let through.
 PUMP_COINS_BLOCKED_S = 60.0
+PUMP_COINS_GONE_S = PUMP_COIN_GONE_S
 
 
 async def _created_from_frontend_api(
@@ -260,7 +264,7 @@ async def _created_from_frontend_api(
         return None, None
     try:
         r = await http.get(
-            f"https://frontend-api-v3.pump.fun/coins-v2/{mint}",
+            PUMP_COIN_URL.format(mint=mint),
             headers={"Origin": "https://pump.fun"},
             timeout=PUMP_COINS_TIMEOUT_S,
         )
@@ -273,6 +277,12 @@ async def _created_from_frontend_api(
     if r.status_code == 429 or r.status_code >= 500:
         breaker.failure(src)
         return None, None
+    if pump_route_gone(r):
+        # pump.fun removed the route (coins-v2 went this way on 2026-11-16): the answer is not
+        # about this coin, and asking again for every analysis only repeats it
+        breaker.open_for(src, PUMP_COINS_GONE_S)
+        log.error("resolve.pump_coins_route_gone", status=r.status_code)
+        return None, None
     breaker.success(src)  # the API answered; a 404 is about this coin
     if r.status_code != 200:
         return None, None
@@ -282,6 +292,8 @@ async def _created_from_frontend_api(
         return None, None
     if not isinstance(j, dict):
         return None, None
+    if isinstance(j.get("mint"), str) and j["mint"] != mint:
+        return None, None  # someone else's coin
     ts = j.get("created_timestamp")
     created = None
     if isinstance(ts, int | float) and ts > 0:
