@@ -220,6 +220,12 @@ class Context:
         rpc = SolanaRpc(settings.solana_rpc_url, http) if settings.solana_rpc_url else None
         return cls(settings=settings, http=http, rpc=rpc)
 
+    def http_pool(self) -> object | None:
+        """The shared client's connection pool (httpcore's), for metrics.PoolGauge; None on a
+        client built another way (a test's mock transport)."""
+        transport = getattr(self.http, "_transport", None)
+        return getattr(getattr(transport, "inner", None), "_pool", None)
+
     async def close(self) -> None:
         await self.http.aclose()
 

@@ -219,6 +219,76 @@ class PoolHealth:
 
 pool_health = PoolHealth()
 
+# How many hosts a pool reading names at most. Hosts come from token-chosen URLs.
+POOL_HELD_HOSTS = 8
+POOL_HOST_CHARS = 80
+
+
+class PoolGauge:
+    """The shared client's connection pool by its own counts, read on a timer and logged.
+
+    The pool filled again on 2026-11-27 (the watchdog restarted the worker; five reads were lost)
+    and nothing recorded which connections were held or for which hosts, so the leak PoolHealth
+    describes is still not found (program audit 2026-11-28, TS-3). Each reading counts the pool's
+    connections (idle, in use), the requests waiting for one, and the connections that were in use
+    at every reading for at least `held_s`, by host. "In use at every reading" is not proof one
+    request held it that long: a kept-alive connection to a busy host can be caught busy several
+    times running. A connection that never returns shows as the same host, held, in every line
+    until the restart, which is what the next wedge needs to leave behind.
+
+    Reads httpcore's pool: `connections` is public, the waiting requests are `_requests`. A pool
+    this cannot read gives None and nothing is logged; it never raises."""
+
+    def __init__(self) -> None:
+        self._busy_since: dict[int, float] = {}
+
+    def read(
+        self, pool: object, *, held_s: float, now: float | None = None
+    ) -> dict[str, object] | None:
+        now = time.monotonic() if now is None else now
+        try:
+            connections = list(pool.connections)  # type: ignore[attr-defined]
+            requests = list(getattr(pool, "_requests", []))
+            waiting = sum(1 for r in requests if r.is_queued())
+            idle = 0
+            busy: dict[int, object] = {}
+            for c in connections:
+                if c.is_closed():
+                    continue
+                if c.is_idle():
+                    idle += 1
+                else:
+                    busy[id(c)] = c
+        except Exception:  # noqa: BLE001
+            return None
+        self._busy_since = {k: self._busy_since.get(k, now) for k in busy}
+        held: dict[str, int] = {}
+        for k, c in busy.items():
+            if now - self._busy_since[k] >= held_s:
+                host = _connection_host(c)
+                held[host] = held.get(host, 0) + 1
+        top = sorted(held.items(), key=lambda kv: (-kv[1], kv[0]))[:POOL_HELD_HOSTS]
+        return {
+            "connections": len(connections),
+            "in_use": len(busy),
+            "idle": idle,
+            "waiting": waiting,
+            "held": sum(held.values()),
+            "held_hosts": dict(top),
+        }
+
+
+def _connection_host(connection: object) -> str:
+    """The host a pooled connection is to, as text safe for a log line."""
+    host = getattr(getattr(connection, "_origin", None), "host", b"")
+    if isinstance(host, bytes):
+        host = host.decode("ascii", "replace")
+    text = "".join(ch if ch.isalnum() or ch in ".-:[]" else "?" for ch in str(host))
+    return text[:POOL_HOST_CHARS] or "unknown"
+
+
+pool_gauge = PoolGauge()
+
 
 async def flush(conn: asyncpg.Connection) -> int:
     """Add the counted calls into upstream_usage and mirror the circuit breakers into
