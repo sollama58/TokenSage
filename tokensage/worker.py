@@ -55,6 +55,9 @@ POOL_WEDGE_MIN_TIMEOUTS = 20
 POOL_WATCH_EVERY_S = 15.0
 # How long the wedged client's close may take on the way out; its held connections never return.
 WEDGED_CLOSE_TIMEOUT_S = 10.0
+# The pool's own counts go to the log this often (metrics.PoolGauge): what the next wedge needs
+# to have left behind to be found (program audit 2026-11-28, TS-3).
+POOL_GAUGE_EVERY_S = 60.0
 
 
 def rpc_retry_delay_s(exc: BaseException, attempts: int) -> int | None:
@@ -120,6 +123,7 @@ class Worker:
             pool_watch = (
                 asyncio.create_task(self._pool_watchdog()) if self.exit_on_wedged_pool else None
             )
+            pool_gauge = asyncio.create_task(self._pool_gauge())
             # the trend index is rebuilt here, never inside a job's deadline
             trends_task = asyncio.create_task(
                 fulldepth.refresh_trend_index(self.pool, self.ctx.http)
@@ -129,6 +133,7 @@ class Worker:
             finally:
                 watchdog.cancel()
                 trends_task.cancel()
+                pool_gauge.cancel()
                 if pool_watch is not None:
                     pool_watch.cancel()
         finally:
@@ -158,6 +163,16 @@ class Worker:
                 self.exit_code = 1
                 self.request_stop()
                 return
+
+    async def _pool_gauge(self) -> None:
+        """Logs the shared HTTP client's pool counts every POOL_GAUGE_EVERY_S (metrics.PoolGauge).
+        A connection counts as held once it was in use at every reading for a job's whole
+        allowance (job_max_s): no job should still be holding one by then."""
+        while not self.stop.is_set():
+            await asyncio.sleep(POOL_GAUGE_EVERY_S)
+            reading = metrics.pool_gauge.read(self.ctx.http_pool(), held_s=self.settings.job_max_s)
+            if reading is not None:
+                log.info("worker.http_pool", **reading)
 
     async def _shutdown_watchdog(self, loops: list[asyncio.Task[None]]) -> None:
         """After a stop request, give in-flight jobs a grace period, then cancel them; each
