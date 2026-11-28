@@ -20,3 +20,17 @@ def test_rpc_limit_failures_retry_later_each_time() -> None:
     bad = RpcError("rpc http 400: bad", retryable=False, http_status=400)
     assert worker.rpc_retry_delay_s(bad, 1) is None
     assert worker.rpc_retry_delay_s(ValueError("odd json"), 1) is None
+
+
+def test_rpc_transport_errors_retry_later_each_time_too() -> None:
+    """Program audit 2026-11-28, TS-3: a wedged HTTP pool fails every call with no HTTP status.
+    Three attempts 30 s apart all landed inside the two minutes the watchdog waits, and the reads
+    were lost."""
+    broken = RpcError("rpc transport error: PoolTimeout: ")
+    assert broken.http_status is None
+    assert [worker.rpc_retry_delay_s(broken, n) for n in (1, 2, 3)] == [30, 120, 480]
+    # A refusal that says not to retry (method not found on this provider) is not the RPC breaking.
+    assert (
+        worker.rpc_retry_delay_s(RpcError("rpc error -32601", code=-32601, retryable=False), 1)
+        is None
+    )

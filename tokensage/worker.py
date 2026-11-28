@@ -58,16 +58,22 @@ WEDGED_CLOSE_TIMEOUT_S = 10.0
 
 
 def rpc_retry_delay_s(exc: BaseException, attempts: int) -> int | None:
-    """The retry delay for a job whose failure was the RPC refusing or breaking (a 429 or a
-    5xx, anywhere in the exception's cause chain), growing with `attempts`; None for any
-    other failure."""
+    """The retry delay for a job whose failure was the RPC refusing or breaking, growing with
+    `attempts`; None for any other failure. The RPC's failure is a 429, a 5xx, or no HTTP
+    response at all (a transport error: a timeout, a reset, a pool with no connection to hand
+    out), anywhere in the exception's cause chain.
+
+    A transport error used to keep the queue's flat delay: on 2026-11-27 the HTTP pool wedged
+    and five reads spent their three attempts 30 s apart, all inside the two minutes the pool
+    watchdog waits before it restarts the process (program audit 2026-11-28, TS-3)."""
     seen: set[int] = set()
     e: BaseException | None = exc
     while e is not None and id(e) not in seen:
         seen.add(id(e))
-        status = getattr(e, "http_status", None) if isinstance(e, RpcError) else None
-        if status is not None and (status == 429 or status >= 500):
-            return min(RPC_RETRY_MAX_S, RPC_RETRY_BASE_S * 4 ** max(0, attempts - 1))
+        if isinstance(e, RpcError) and e.retryable:
+            status = e.http_status
+            if status is None or status == 429 or status >= 500:
+                return min(RPC_RETRY_MAX_S, RPC_RETRY_BASE_S * 4 ** max(0, attempts - 1))
         e = e.__cause__ or e.__context__
     return None
 
