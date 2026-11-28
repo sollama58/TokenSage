@@ -172,7 +172,7 @@ async def test_guarded_fetches_are_metered_by_hostname() -> None:
                 timeout=5,
                 resolver=_resolver(SHARED_IP),
             )
-        assert {(s, m) for (_, s, m) in metrics.meter.take()} == {("ipfs", "GET")}
+        assert {(s, m) for (_, s, m) in metrics.meter.take()} == {("ipfs", "pump.mypinata.cloud")}
     finally:
         metrics.meter.ipfs_hosts = saved
 

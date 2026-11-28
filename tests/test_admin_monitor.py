@@ -109,7 +109,7 @@ async def test_transport_labels_upstreams_and_skips_the_rpc_host() -> None:
     assert set(rows) == {
         ("wikipedia", "GET"),
         ("google_news", "GET"),
-        ("ipfs", "GET"),
+        ("ipfs", "gw1.test"),
         ("other", "GET"),
     }
     assert rows[("google_news", "GET")].errors == 1
@@ -212,6 +212,9 @@ async def test_monitor_routes(client: httpx.AsyncClient, migrated_db: str) -> No
     assert src["solana_rpc"]["calls"] == 5
     assert src["google_news"]["error_rate"] == 1.0
     assert src["google_news"]["rate_limited"] == 1
+    # failed calls by method, only for the methods that had any (audit 2026-11-28, TS-7)
+    assert sum(src["google_news"]["method_errors"].values()) == src["google_news"]["errors"]
+    assert all(v > 0 for s_ in u["sources"] for v in s_["method_errors"].values())
 
     q = (await client.get("/admin/v1/queue", headers=ADMIN)).json()
     depth = {d["depth"]: d for d in q["by_depth"]}

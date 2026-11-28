@@ -286,14 +286,19 @@ class MeteredTransport(httpx.AsyncBaseTransport):
             return await self._send(request)
         t0 = time.perf_counter()
         source = classify(host)
+        # An IPFS call is counted under its gateway: every IPFS URL goes through the configured
+        # gateways in order, a quarter of the calls failed, and one "ipfs" row could not say
+        # which gateway was refusing (audit 2026-11-28, TS-7). Only configured hosts classify
+        # as ipfs, so a token cannot add rows.
+        method = host.lower().rstrip(".") if source == "ipfs" else request.method
         try:
             resp = await self._send(request)
         except Exception:
-            meter.record(source, request.method, ok=False, ms=(time.perf_counter() - t0) * 1000)
+            meter.record(source, method, ok=False, ms=(time.perf_counter() - t0) * 1000)
             raise
         meter.record(
             source,
-            request.method,
+            method,
             ok=resp.status_code < 400
             or (resp.status_code == 404 and source in NOT_FOUND_IS_AN_ANSWER),
             ms=(time.perf_counter() - t0) * 1000,
