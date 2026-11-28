@@ -398,13 +398,13 @@ function renderSignals(s, st) {
 
 function renderKeys(keys, usage) {
   const meter = (used, lim) => `<div class="meter" style="min-width:70px"><div class="${used >= lim ? "bad" : used >= 0.8 * lim ? "warn" : ""}" style="width:${Math.min(100, (100 * used) / Math.max(1, lim))}%"></div></div>`;
-  table($("kTable"), ["name", "source", "#req/min", "#requests today", "full today / limit", "refresh today / limit", "created", ""],
+  table($("kTable"), ["name", "source", "#req/min", "#requests today", "#now jobs today", "full today / limit", "refresh today / limit", "created", ""],
     keys.keys.map((k) => {
       const u = k.usage_today;
       const actions = k.source === "db" && !k.revoked_at
         ? `<button class="small secondary" data-act="edit" data-name="${esc(k.name)}">limits</button> <button class="small secondary" data-act="rotate" data-name="${esc(k.name)}">rotate</button> <button class="small danger" data-act="revoke" data-name="${esc(k.name)}">revoke</button>`
         : k.revoked_at ? `<span class="badge bad">revoked</span>` : `<span class="muted" title="set in the API_KEYS env var">env</span>`;
-      return `<tr><td><b>${esc(k.name)}</b></td><td>${esc(k.source)}</td><td class="n">${num(k.rate_per_min)}</td><td class="n">${num(u.requests)}</td><td>${num(u.full_calls)} / ${num(k.full_per_day)}${meter(u.full_calls, k.full_per_day)}</td><td>${num(u.refreshes)} / ${num(k.refresh_per_day)}${meter(u.refreshes, k.refresh_per_day)}</td><td class="muted">${k.created_at ? ago(k.created_at) : "–"}</td><td style="white-space:nowrap">${actions}</td></tr>`;
+      return `<tr><td><b>${esc(k.name)}</b></td><td>${esc(k.source)}</td><td class="n">${num(k.rate_per_min)}</td><td class="n">${num(u.requests)}</td><td class="n">${num(u.now_jobs ?? 0)}</td><td>${num(u.full_calls)} / ${num(k.full_per_day)}${meter(u.full_calls, k.full_per_day)}</td><td>${num(u.refreshes)} / ${num(k.refresh_per_day)}${meter(u.refreshes, k.refresh_per_day)}</td><td class="muted">${k.created_at ? ago(k.created_at) : "–"}</td><td style="white-space:nowrap">${actions}</td></tr>`;
     }), "no keys");
   const names = [...new Set(usage.rows.map((r) => r.key_name))].filter((n) => !n.startsWith("_")).sort(); // _paid_x is a counter, not a key
   const days = [...new Set(usage.rows.map((r) => r.day))].sort();

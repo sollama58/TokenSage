@@ -2805,6 +2805,7 @@
             "$ref": "#/components/schemas/UsageToday",
             "default": {
               "full_calls": 0,
+              "now_jobs": 0,
               "refreshes": 0,
               "requests": 0
             }
@@ -2897,6 +2898,7 @@
             "$ref": "#/components/schemas/UsageToday",
             "default": {
               "full_calls": 0,
+              "now_jobs": 0,
               "refreshes": 0,
               "requests": 0
             }
@@ -5640,6 +5642,12 @@
           "full_calls": {
             "default": 0,
             "title": "Full Calls",
+            "type": "integer"
+          },
+          "now_jobs": {
+            "default": 0,
+            "description": "`now` refresh jobs this key's reads started today (the `_now:<key>` row)",
+            "title": "Now Jobs",
             "type": "integer"
           },
           "refreshes": {
