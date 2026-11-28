@@ -27,7 +27,7 @@ from tokensage.api.auth import (
     sha256_hex,
 )
 from tokensage.api.schemas import Depth, ErrorResponse, _Model
-from tokensage.versions import LEXICON_VERSION, RULES_VERSION
+from tokensage.versions import LEXICON_VERSION, NOW_USAGE_KEY, RULES_VERSION
 
 log = structlog.get_logger("admin")
 router = APIRouter(prefix="/admin/v1", tags=["admin"], dependencies=[Depends(require_admin)])
@@ -64,6 +64,10 @@ class UsageToday(_Model):
     requests: int = 0
     full_calls: int = 0
     refreshes: int = 0
+    now_jobs: int = Field(
+        default=0,
+        description="`now` refresh jobs this key's reads started today (the `_now:<key>` row)",
+    )
 
 
 class KeyInfo(_Model):
@@ -186,14 +190,30 @@ def _env_key(store: KeyStore, name: str) -> ApiKey | None:
 
 
 async def _usage_map(conn: asyncpg.Connection) -> dict[str, UsageToday]:
-    return {
-        str(u["key_name"]): UsageToday(
+    """Today's usage per key, with the `now` jobs its reads started folded into its row (audit
+    2026-11-28, TS-9). Those are counted on their own `_now:<key>` row, which only `/status`
+    listed: the key panel showed a key's reads and not the refresh jobs they queue, which
+    outnumber them four to one."""
+    rows = [(str(u["key_name"]), u) for u in await usage.all_today(conn)]
+    now_jobs = {
+        name[len(NOW_USAGE_KEY) :]: int(u["requests"])
+        for name, u in rows
+        if name.startswith(NOW_USAGE_KEY)
+    }
+    out = {
+        name: UsageToday(
             requests=int(u["requests"]),
             full_calls=int(u["full_calls"]),
             refreshes=int(u["refreshes"]),
+            now_jobs=now_jobs.get(name, 0),
         )
-        for u in await usage.all_today(conn)
+        for name, u in rows
+        if not name.startswith(NOW_USAGE_KEY)
     }
+    # a key whose only activity today is refresh jobs still shows them
+    for name, n in now_jobs.items():
+        out.setdefault(name, UsageToday(now_jobs=n))
+    return out
 
 
 def _db_key_info(r: asyncpg.Record, use: dict[str, UsageToday]) -> KeyInfo:
