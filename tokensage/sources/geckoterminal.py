@@ -160,10 +160,14 @@ class RateLimited(Exception):
 HEAT_CALLS_PER_MIN = 5
 # After a 429 no call goes out until this passes (Retry-After, else COOLDOWN_S): the next lookup
 # used to call again at once and draw another 429. Each 429 in a row doubles it, up to
-# COOLDOWN_MAX_S, and an answered call resets it: at a flat 60 s, 85% of calls still came back
-# 429 on 2026-10-29.
+# COOLDOWN_MAX_S: at a flat 60 s, 85% of calls still came back 429 on 2026-10-29. An answered
+# call takes ANSWER_STEP of one refusal back off, not the whole count: production alternates one
+# answer and one refusal, so clearing the count on any answer kept the pause at 60-120 s and 559
+# of 1,548 calls a day were still 429s (program audit 2026-11-28, TS-4). At a quarter, the pause
+# keeps growing until fewer than one call in five is refused.
 COOLDOWN_S = 60.0
 COOLDOWN_MAX_S = 600.0
+ANSWER_STEP = 0.25
 # Inside that minute the calls are spaced, not sent in a burst: ten at once drew 429s together
 # from the shared egress, and each 429 then paused every lookup for COOLDOWN_S (2026-10-27
 # audit TS-5: 40.8% of 9,542 calls failed). A cell-rate gate: one call per MIN_GAP_S, with
@@ -176,7 +180,7 @@ MAX_WAIT_S = 2.0
 _calls: list[float] = []
 _cooldown_until = 0.0
 _next_at = 0.0  # when the gate's schedule is next free (monotonic)
-_refusals = 0  # 429s in a row since the last answered call
+_refusals = 0.0  # 429s met, less ANSWER_STEP for each answered call since (never under 0)
 
 
 def _start_cooldown(retry_after: str | None) -> None:
@@ -233,7 +237,7 @@ async def _get(http: httpx.AsyncClient, path: str, params: dict) -> dict | None:
         log.info("geckoterminal.status", status=r.status_code, path=path[:60])
         return None
     global _refusals
-    _refusals = 0
+    _refusals = max(0.0, _refusals - ANSWER_STEP)
     breaker.success(src)
     try:
         doc = r.json()
