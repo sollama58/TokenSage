@@ -5497,6 +5497,13 @@
             "title": "Max Ms",
             "type": "integer"
           },
+          "method_errors": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Method Errors",
+            "type": "object"
+          },
           "methods": {
             "additionalProperties": {
               "type": "integer"

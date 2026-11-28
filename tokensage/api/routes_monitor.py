@@ -151,6 +151,8 @@ class UpstreamRow(_Model):
     peak_rps: int
     last_seen: datetime | None
     methods: dict[str, int]
+    # failed calls per method, for the methods that had any (an IPFS gateway is a method)
+    method_errors: dict[str, int] = Field(default_factory=dict)
     breaker: Breaker | None = None
 
 
@@ -456,7 +458,9 @@ async def upstreams(
             """select source, sum(calls) as calls, sum(errors) as errors,
                       sum(rate_limited) as rate_limited, sum(ms_total) as ms_total,
                       max(ms_max) as ms_max, max(peak_rps) as peak_rps, max(hour) as last_seen,
-                      jsonb_object_agg(method, calls) as methods
+                      jsonb_object_agg(method, calls) as methods,
+                      coalesce(jsonb_object_agg(method, errors) filter (where errors > 0),
+                               '{}'::jsonb) as method_errors
                from (select source, method, sum(calls) as calls, sum(errors) as errors,
                             sum(rate_limited) as rate_limited, sum(ms_total) as ms_total,
                             max(ms_max) as ms_max, max(peak_rps) as peak_rps, max(hour) as hour
@@ -493,6 +497,7 @@ async def upstreams(
                 peak_rps=int(r["peak_rps"]),
                 last_seen=r["last_seen"],
                 methods={k: int(v) for k, v in _jsonb(r["methods"]).items()},
+                method_errors={k: int(v) for k, v in _jsonb(r["method_errors"]).items()},
                 breaker=(
                     Breaker(state=b["state"], failures=b["failures"], open_until=b["open_until"])
                     if b
