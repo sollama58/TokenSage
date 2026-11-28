@@ -107,7 +107,7 @@ from tokensage.resolve import metadata as md
 from tokensage.resolve import pair as pair_lookup
 from tokensage.resolve.fees import creator_fee_to_dict
 from tokensage.resolve.resolver import Resolved, ResolveError, curves_now, resolve
-from tokensage.resolve.rpc import SolanaRpc
+from tokensage.resolve.rpc import RpcError, SolanaRpc
 from tokensage.sources import bluesky, gnews, lookups, wikipedia
 from tokensage.sources.x import TweetData
 from tokensage.versions import TREND_INPUTS_KEY
@@ -1184,7 +1184,13 @@ def build_document(
                 weight=0.0,
                 detail=(
                     f"caller-supplied hints used for: {used}"
-                    + ("" if hint_use.onchain_visible else "; mint not yet visible on-chain")
+                    + (
+                        "; chain not read (RPC unavailable)"
+                        if hint_use.chain_unread
+                        else ""
+                        if hint_use.onchain_visible
+                        else "; mint not yet visible on-chain"
+                    )
                 ),
                 source="hints:caller",
             )
@@ -1193,7 +1199,12 @@ def build_document(
             caveats.append("hints: metadata supplied by caller")
         elif "created_at" in hint_use.fields:
             caveats.append("hints: creation time supplied by caller")
-        if not hint_use.onchain_visible:
+        if hint_use.chain_unread:
+            caveats.append(
+                "partial: the chain could not be read (RPC unavailable); analysed from caller "
+                "hints (market data missing)"
+            )
+        elif not hint_use.onchain_visible:
             caveats.append(
                 "partial: mint not yet visible on-chain; analysed from caller hints "
                 "(market data missing)"
@@ -1767,6 +1778,9 @@ class HintUse:
 
     fields: list[str]
     onchain_visible: bool = True
+    # The chain was not read because the RPC refused or broke (a 429, a 5xx, no answer), not
+    # because the mint is too new: the hints stand in until it answers again.
+    chain_unread: bool = False
     notes: list[str] = field(default_factory=list)
 
 
@@ -1862,6 +1876,22 @@ async def analyze(
         hint_use.onchain_visible = False
         await _persist_stub_token(conn, r)
         log.info("analyze.from_hints", mint=mint, reason=e.code)
+    except RpcError as e:
+        # The RPC refused or broke (a 429, a 5xx, no answer at all). Without hints the job
+        # fails and is retried, as before. With metadata hints the read goes ahead from them:
+        # name, description, links, X, lineage and trend need no chain read, and the result is
+        # "partial", so it is redone once the RPC answers (service.PARTIAL_MAX_AGE_S). Before,
+        # every read failed for as long as the RPC did: six whole days and five part days of
+        # November 2026 had no read at all (program audit 2026-11-28, TS-1; owner decision
+        # "Answer from hints").
+        if not (hint_meta_fields and e.retryable):
+            raise
+        assert hint_use is not None
+        r = _resolved_from_hints(mint, hints)
+        hint_use.onchain_visible = False
+        hint_use.chain_unread = True
+        await _persist_stub_token(conn, r)
+        log.info("analyze.from_hints", mint=mint, reason="rpc_unavailable", error=str(e)[:120])
     resolve_ms = int((time.perf_counter() - phase) * 1000)
     phase = time.perf_counter()
 

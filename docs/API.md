@@ -544,6 +544,10 @@ Every field is optional. How hints are treated:
   `partial: mint not yet visible on-chain; analysed from caller hints (market data missing)`.
   `market` fields stay null. A partial result is cached for only 60 seconds, so requesting
   it again shortly afterwards re-analyses it with the on-chain view.
+- **Chain not readable.** When the server's RPC refuses or fails (a 429, a 5xx, no answer),
+  a read with metadata hints is analysed from them the same way instead of failing: `partial`,
+  with the caveat `partial: the chain could not be read (RPC unavailable); analysed from caller
+  hints (market data missing)`. Without hints the read fails and is retried, as before.
 - A cached analysis that is still fresh is returned as is; hints only matter when a new
   analysis runs. Hints are never cached as the coin's metadata.
 - **Private to the key that sent them.** An analysis built from hint metadata is not served to

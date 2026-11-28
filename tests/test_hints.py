@@ -103,6 +103,83 @@ async def test_mint_not_yet_on_chain_is_analysed_from_hints(
     assert a.created_at is not None
 
 
+def _rpc_down(router: respx.MockRouter, status: int | None) -> list[int]:  # noqa: F811
+    """Every RPC call answers `status` (None: the connection fails). Returns the call log."""
+    from tests.fixtures.chain import RPC
+
+    calls: list[int] = []
+
+    def down(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if status is None:
+            raise httpx.ConnectError("rpc down", request=request)
+        return httpx.Response(status, text="refused")
+
+    # the same route install_web registered: call this after it, and the side effect is replaced
+    router.post(RPC).mock(side_effect=down)
+    return calls
+
+
+async def test_rpc_unavailable_is_analysed_from_hints(
+    migrated_db: str,
+    clean_tables: None,
+    router: respx.MockRouter,  # noqa: F811
+) -> None:
+    """Program audit 2026-11-28, TS-1: with the RPC refusing every call, a hinted read used
+    to fail outright (six whole days of November 2026 had none). It is read from the hints."""
+    install_web(router, _chain())
+    rpc_calls = _rpc_down(router, 429)
+    async with make_client(migrated_db) as c:
+        r = await c.post(
+            f"/v1/tokens/{T22_MINT}",
+            params={"wait": 10},
+            json={"hints": {**HINTS, "name": "Peanut the Squirrel 2.0", "symbol": "PNUT2"}},
+        )
+    assert r.status_code == 200, r.text
+    body = TokenResponse.model_validate(r.json())
+    a = body.analysis
+    # partial, so it is redone once the RPC answers
+    assert body.status == "partial" and a is not None
+    assert a.raw.name == "Peanut the Squirrel 2.0" and a.raw.symbol == "PNUT2"
+    assert a.raw.description == "description from the caller"
+    assert any(c.startswith("partial: the chain could not be read") for c in a.caveats)
+    assert not any(c.startswith("partial: mint not yet visible") for c in a.caveats)
+    assert not any(e.source == "solana-rpc" for e in a.evidence)
+    assert a.referent and "Peanut" in a.referent.label  # the engine still ran
+    assert rpc_calls  # the chain was asked, and refused
+    assert len(rpc_calls) < 10  # and not hammered
+
+
+async def test_rpc_transport_failure_is_analysed_from_hints(
+    migrated_db: str,
+    clean_tables: None,
+    router: respx.MockRouter,  # noqa: F811
+) -> None:
+    install_web(router, _chain())
+    _rpc_down(router, None)
+    async with make_client(migrated_db) as c:
+        r = await c.post(f"/v1/tokens/{T22_MINT}", params={"wait": 10}, json={"hints": HINTS})
+    assert r.status_code == 200, r.text
+    body = TokenResponse.model_validate(r.json())
+    assert body.status == "partial" and body.analysis is not None
+    assert body.analysis.raw.name == "dog wif cap"
+
+
+async def test_rpc_unavailable_without_hints_still_fails_the_read(
+    migrated_db: str,
+    clean_tables: None,
+    router: respx.MockRouter,  # noqa: F811
+) -> None:
+    """No hints, nothing to read from: the job fails and is retried, as before."""
+    install_web(router, _chain())
+    _rpc_down(router, 429)
+    async with make_client(migrated_db) as c:
+        r = await c.get(f"/v1/tokens/{T22_MINT}", params={"wait": 3})
+    body = r.json()
+    assert body.get("analysis") is None
+    assert body.get("status") != "partial"
+
+
 async def test_onchain_name_wins_over_a_different_hint(
     migrated_db: str,
     clean_tables: None,
