@@ -270,7 +270,7 @@ async def test_successful_metadata_retry_fetches_the_json_once(
 # ------------------------------------------------- A6: breaker on pump.fun coins-v2
 
 MINT = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
-COINS_V2 = f"https://frontend-api-v3.pump.fun/coins-v2/{MINT}"
+COINS_V2 = f"https://frontend-api-v3.pump.fun/coins-v3/{MINT}"
 
 
 def _reopen_now() -> None:

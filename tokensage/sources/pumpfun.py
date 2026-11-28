@@ -1,4 +1,4 @@
-"""pump.fun's single-coin read (frontend-api-v3 coins-v2), relayed for TrenchScanner.
+"""pump.fun's single-coin read (frontend-api-v3 coins-v3), relayed for TrenchScanner.
 
 From 2026-10-22 pump.fun's Cloudflare answers every TrenchScanner request with its managed
 challenge (a 403 "Just a moment..." page), Origin and User-Agent headers included (#1128 there),
@@ -27,12 +27,19 @@ from tokensage.net.breaker import breaker
 
 log = structlog.get_logger("pumpfun")
 
-URL = "https://frontend-api-v3.pump.fun/coins-v2/{mint}"
+# coins-v3 since 2026-11-16: pump.fun removed coins-v2 that day (a router 404, "Cannot GET
+# /coins-v2/<mint>") and serves the same fields one version on. Both callers (this relay and
+# resolve/resolver.py's creation time) read the 404 as "pump.fun does not know the coin", so the
+# source failed 5,283 of 5,285 calls a day for twelve days with its breaker closed (TrenchScanner
+# program audit 2026-11-28, TS-2).
+URL = "https://frontend-api-v3.pump.fun/coins-v3/{mint}"
 SOURCE = "pumpfun_relay"
 TIMEOUT_S = 6.0
 # A 403 holds the route this long before one request asks again (resolver.py's
 # PUMP_COINS_BLOCKED_S): every caller in between gets the same refusal without a call.
 BLOCKED_S = 60.0
+# An answer that says the route itself is gone holds it this long before one request asks again.
+GONE_S = 6 * 3600.0
 # Upstream calls a minute, every key together. TrenchScanner's launch lookups ask for up to 60
 # coins a cycle; this keeps the relay near this service's own rate (~4 a minute on 10-29).
 MAX_PER_MIN = 30
@@ -130,8 +137,17 @@ def _take_slot(now: float) -> bool:
     return True
 
 
+def route_gone(r: httpx.Response) -> bool:
+    """Whether the answer is about the route, not the coin: a 410, or the 404 pump.fun's router
+    sends for a path it no longer serves ("Cannot GET /coins-v2/<mint>"). A coin it does not
+    have is a 404 with its own message ("Coin not found for address") and is left alone."""
+    if r.status_code == 410:
+        return True
+    return r.status_code == 404 and "Cannot GET " in r.text[:500]
+
+
 async def coin(http: httpx.AsyncClient, mint: str) -> Answer:
-    """pump.fun's coins-v2 for `mint` (already validated by parse_ca), through the cap."""
+    """pump.fun's coins-v3 for `mint` (already validated by parse_ca), through the cap."""
     now = time.monotonic()
     hit = _cached(mint, now)
     if hit is not None:
@@ -161,6 +177,12 @@ async def coin(http: httpx.AsyncClient, mint: str) -> Answer:
         return refused
     if r.status_code == 429 or r.status_code >= 500:
         breaker.failure(SOURCE)
+        return Answer("unavailable", None, r.status_code)
+    if route_gone(r):
+        # not an answer about this coin: never cached as not_found, and not asked again for hours
+        breaker.open_for(SOURCE, GONE_S)
+        relay.last_refusal = None
+        log.error("pumpfun.relay_route_gone", status=r.status_code)
         return Answer("unavailable", None, r.status_code)
     breaker.success(SOURCE)
     relay.last_refusal = None

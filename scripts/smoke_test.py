@@ -274,8 +274,8 @@ class Checker:
 
     async def check_pumpfun(self, ca: str) -> None:
         await self.simple(
-            "pumpfun.frontend-api-v3.coins-v2",
-            f"https://frontend-api-v3.pump.fun/coins-v2/{ca}",
+            "pumpfun.frontend-api-v3.coins-v3",
+            f"https://frontend-api-v3.pump.fun/coins-v3/{ca}",
             expect='"mint"',
         )
         await self.simple(

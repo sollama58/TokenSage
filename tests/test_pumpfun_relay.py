@@ -80,7 +80,7 @@ async def test_a_refusal_says_so_and_holds_the_route() -> None:
 @respx.mock
 async def test_the_shared_cap_answers_busy(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(pumpfun, "MAX_PER_MIN", 2)
-    respx.get(url__regex=r"https://frontend-api-v3\.pump\.fun/coins-v2/.*").respond(404)
+    respx.get(url__regex=r"https://frontend-api-v3\.pump\.fun/coins-v3/.*").respond(404)
     mints = [MINT[:-1] + c for c in "abc"]
     async with httpx.AsyncClient() as http:
         answers = [await pumpfun.coin(http, m) for m in mints]
@@ -118,3 +118,37 @@ async def test_route_relays_a_coin(router: respx.MockRouter, client: httpx.Async
     assert (
         await client.get(f"/v1/pumpfun/coins/{MINT}", headers={"Authorization": "Bearer nope"})
     ).status_code == 401
+
+
+@respx.mock
+async def test_a_removed_route_is_not_an_answer_about_the_coin() -> None:
+    """pump.fun's router 404 ("Cannot GET") and a 410 hold the route; neither is cached as
+    not_found (coins-v2 was removed this way on 2026-11-16)."""
+    gone = {"statusCode": 404, "message": f"Cannot GET /coins-v3/{MINT}", "error": "Not Found"}
+    route = respx.get(URL).respond(404, json=gone)
+    async with httpx.AsyncClient() as http:
+        first = await pumpfun.coin(http, MINT)
+        second = await pumpfun.coin(http, MINT)
+    assert (first.status, first.upstream_status) == ("unavailable", 404)
+    assert second.status == "unavailable" and not second.cached
+    assert route.call_count == 1  # held: no second call
+
+
+@respx.mock
+async def test_a_coin_pump_fun_does_not_have_is_still_not_found() -> None:
+    route = respx.get(URL).respond(
+        404, json={"statusCode": 404, "message": f"Coin not found for address: {MINT}"}
+    )
+    async with httpx.AsyncClient() as http:
+        first = await pumpfun.coin(http, MINT)
+        second = await pumpfun.coin(http, MINT)
+    assert first.status == "not_found" and second.cached
+    assert route.call_count == 1
+
+
+def test_route_gone_reads_a_410_and_a_router_404_only() -> None:
+    assert pumpfun.route_gone(httpx.Response(410, json={"message": "deprecated"}))
+    assert pumpfun.route_gone(httpx.Response(404, json={"message": "Cannot GET /coins-v2/x"}))
+    assert not pumpfun.route_gone(httpx.Response(404, json={"message": "Coin not found"}))
+    assert not pumpfun.route_gone(httpx.Response(404))
+    assert not pumpfun.route_gone(httpx.Response(200, json={"message": "Cannot GET /x"}))
