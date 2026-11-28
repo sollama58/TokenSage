@@ -12,7 +12,6 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from urllib.parse import urlsplit
 
 import asyncpg
@@ -321,7 +320,3 @@ class MeteredTransport(httpx.AsyncBaseTransport):
 
     async def aclose(self) -> None:
         await self.inner.aclose()
-
-
-def utc_hour(dt: datetime) -> datetime:
-    return dt.astimezone(UTC).replace(minute=0, second=0, microsecond=0)

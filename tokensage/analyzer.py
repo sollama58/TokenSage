@@ -199,10 +199,12 @@ class Context:
             ),
             follow_redirects=False,
             # the transport meters every upstream call for the admin panel; the pool limits
-            # live on it, since httpx ignores `limits` when a transport is passed. Sized for
-            # 8 slots that each hedge up to 4 IPFS gateways (or fetch 4 X images) plus a trend
-            # poll: with 20, hung gateways queued the hedges behind the pool and doubled fetch
-            # latency. Idle connections live 30 s, not httpx's 5 s: at ~700 analyses/h the gap
+            # live on it, since httpx ignores `limits` when a transport is passed. Sized when
+            # the worker ran 8 slots that each hedge up to 4 IPFS gateways (or fetch 4 X images)
+            # plus a trend poll; WORKER_CONCURRENCY is 12 now, on the same 64, and the pool has
+            # timed out twice since (audit 2026-11-28, TS-3: the leak is not found, so the size
+            # is left alone). With 20, hung gateways queued the hedges behind the pool and doubled
+            # fetch latency. Idle connections live 30 s, not httpx's 5 s: at ~700 analyses/h the gap
             # between calls to one host averages ~5 s, so a third of calls paid a new handshake
             transport=metrics.MeteredTransport(
                 limits=httpx.Limits(

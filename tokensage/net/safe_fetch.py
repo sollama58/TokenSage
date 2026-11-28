@@ -158,11 +158,8 @@ class PinnedTransport(httpx.AsyncHTTPTransport):
 
 
 def public_unsafe_detail(exc: BaseException) -> str:
-    """A fixed string for API/analysis storage; never echo resolved internal addresses."""
-    if isinstance(exc, UnsafeUrl):
-        msg = str(exc)
-        if " resolves to non-public " in msg or msg.startswith("ip not public"):
-            return "unsafe url"
+    """A fixed string for API/analysis storage, whatever the refusal said: the exception's own
+    text can carry the internal address a hostile URL resolved to, and must never be echoed."""
     return "unsafe url"
 
 

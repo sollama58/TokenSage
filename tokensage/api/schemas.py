@@ -1201,10 +1201,6 @@ class ErrorResponse(_Model):
     error: ErrorBody
 
 
-def analysis_json_schema() -> dict[str, Any]:
-    return Analysis.model_json_schema()
-
-
 def stored_analysis(doc: dict[str, Any]) -> Analysis:
     """A stored analysis document as the API serves it. The API and the worker deploy
     separately, so a document written by a newer worker can carry fields or enum values this

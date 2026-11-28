@@ -12,7 +12,7 @@ import json
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 
 import asyncpg
@@ -517,10 +517,6 @@ class DoneWaiter:
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
-
-
-def seconds_from_now(s: int) -> datetime:
-    return utcnow() + timedelta(seconds=s)
 
 
 def dumps(o: Any) -> str:
