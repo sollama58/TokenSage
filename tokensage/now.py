@@ -350,7 +350,8 @@ async def story_heat(
     # original don't share a leader
     key = f"{HEAT_KEY}v3:{kind}:{_compact(story)}:{story_mint or ''}"
     # single flight: the coins of one story refresh together, and only the first should spend
-    # the GeckoTerminal search and peak (10 calls a minute); the others find its heat cached
+    # the DexScreener search and the GeckoTerminal peak (geckoterminal.HEAT_CALLS_PER_MIN, 5 a
+    # minute); the others find its heat cached
     async with fulldepth._single_flight(key):
         return await _story_heat(conn, http, story, kind, story_mint, key)
 
