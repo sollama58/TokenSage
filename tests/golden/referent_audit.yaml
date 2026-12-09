@@ -824,6 +824,20 @@ cases:
       posted_s_before: 30
     expect: {referent: Bob, referent_not: [Elon]}
 
+  # With no subject of its own in the post, a coin named for itself is not the entity its
+  # post mentions in passing.
+  - id: teacher_liang_not_elon
+    audit: t-b04-liang
+    pattern: incidental
+    name: Justice for Liang Jie Cai
+    symbol: LIANG
+    x:
+      text: "Elon is reposting this one. Justice for him!!"
+      author: someone
+      followers: 900
+      posted_s_before: 30
+    expect: {referent_not: [Elon]}
+
   # ------------------------------------------------------------------ controls (judged right)
   - id: control_elonius
     audit: a022

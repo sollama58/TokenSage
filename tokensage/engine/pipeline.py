@@ -2130,9 +2130,11 @@ def _post_subject(
     the ticker alone or a title-only Wikipedia hit; the post's lead clause replaces only a
     kind-only read that the post itself gave."""
     posts = _subject_posts(inp, xa)
-    if not posts:
-        return rr
-    subj = xsubject.find(posts, n, k)
+    subj = xsubject.find(posts, n, k) if posts else None
+    if subj is None or not subj.matched:
+        own = _own_name_over_context(rr, agg, n, k, posts)
+        if own is not None:
+            return own
     if subj is None:
         return rr
     cfg = dict(k.rules.get("x_subject") or {})
@@ -2198,6 +2200,50 @@ def _post_subject(
         supported_by=["x"],
         generic=False,
         post_id=subj.post_id,
+    )
+
+
+def _own_name_over_context(
+    rr: ReferentRead | None,
+    agg: Aggregated,
+    n: Normalized,
+    k: Knowledge,
+    posts: list[xsubject.Post],
+) -> ReferentRead | None:
+    """A named entity only the post or description gives, that the coin's name does not
+    echo, when the post offers no subject of its own: the coin is its own name, the entity
+    only its context ("ELON MAGIC INTERNET CAT??" for Magic Internet Cat; "QCOIN" with a post
+    about IBM). Rules 0.39.0, teacher set 2026-12-09. None: keep the read."""
+    if rr is None or rr.generic or not set(rr.supported_by) <= {"x", "description"}:
+        return None
+    if _label_echoes(rr.label, n) or not n.name_raw or not n.name_raw.strip():
+        return None
+    base = re.sub(r"\s*\([^)]*\)\s*$", "", rr.label)
+    want = {w for w in _words(base) if len(w) >= 3} - _LABEL_STOP
+    if want and any(want & set(_words(p.text)) for p in posts[1:]):
+        # the post it quotes or replies to names it: that post is the story ("Did Nothing
+        # Wrong" replying to Elon's post about Peanut the squirrel)
+        return None
+    cfg = dict(k.rules.get("x_subject") or {})
+    filler = {str(w).casefold() for w in cfg.get("filler") or []}
+    common = segment.common_words(k)
+    own = [t for t in n.name_tokens if len(t) >= 3 and t not in filler]
+    if not own or (len(own) == 1 and own[0] in common):
+        return None  # "Best" names nothing: the entity may well be the story
+    theme = _theme(agg, float(k.scoring.get("generic_referent_min_category", 0.2)))
+    kind = "other"
+    if theme is not None:
+        top, leaf, _ = theme
+        kind = _CATEGORY_KIND.get(leaf) or _CATEGORY_KIND[top]
+    label = " ".join(n.name_raw.split())
+    return ReferentRead(
+        label=label,
+        kind=kind,
+        desc=f"named for itself; its post or description mentions {rr.label}",
+        source="name",
+        confidence=round(float(cfg.get("lead_confidence", 0.45)), 3),
+        supported_by=["name"],
+        generic=False,
     )
 
 
