@@ -797,6 +797,33 @@ cases:
     description: "Altai the tiger. A memecoin for the last Amur tigers of the Altai"
     expect: {categories_exclude: [crypto_native/pumpfun_meta]}
 
+  # ------------------------------------------------- teacher set 2026-12-09 (rules 0.38.0)
+  # An entity only the post names, that the coin's name does not echo, is the post's
+  # context; the subject the coin is named for wins (posts shortened from the real ones).
+  - id: teacher_kenny_not_meta
+    audit: t-b00-kenny
+    pattern: incidental
+    name: Justice for Kenny
+    symbol: Kenny
+    x:
+      text: "York University is under investigation over a monkey called Kenny. It is going viral on Facebook and rescuers are fighting for justice for Kenny"
+      author: someone
+      followers: 4000
+      posted_s_before: 30
+    expect: {referent: Kenny, referent_not: [Meta, Facebook]}
+
+  - id: teacher_bob_not_elon
+    audit: t-b02-bob
+    pattern: incidental
+    name: Bob
+    symbol: BOB
+    x:
+      text: "So Elon just made a new company named Musk Foundation AI. It has an AI mascot named Bob. Is this the next one?"
+      author: someone
+      followers: 61
+      posted_s_before: 30
+    expect: {referent: Bob, referent_not: [Elon]}
+
   # ------------------------------------------------------------------ controls (judged right)
   - id: control_elonius
     audit: a022

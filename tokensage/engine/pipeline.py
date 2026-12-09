@@ -1801,7 +1801,16 @@ def _inherit(
     prior = originals.get(o.mint) if o is not None else None
     if o is None or prior is None:
         return []
-    factor = float(lineage_stage.config(k).get("inherit_factor", 0.8))
+    cfg = lineage_stage.config(k)
+    factor = float(cfg.get("inherit_factor", 0.8))
+    # A logo-only match within the edited-logo distance is a copy (copy_of, lineage), but an
+    # edited logo is often a stock picture or a template another coin reused for another
+    # subject: 2026-12-09 teacher set, $COPEX read as Warren Buffett through a frog logo at
+    # distance 14 from $BUFFETT's. Inherit only from a namesake or a near-identical logo.
+    if "name" not in o.match and "ticker" not in o.match:
+        near = int(cfg.get("inherit_logo_max_distance", 8))
+        if o.image_distance is None or o.image_distance > near:
+            return []
     who = f"${o.ticker}" if o.ticker else (o.name or o.mint[:6] + "…")
     evs: list[Ev] = []
     # The copy's own theme: not the relation, not its setting (script, pair ecosystem), and
@@ -2136,7 +2145,21 @@ def _post_subject(
             or (rr.source.startswith("wikipedia_search:") and set(rr.supported_by) <= {"name"})
         )
         conf = float(cfg.get("matched_confidence", 0.6))
-        if use and rr is not None and not rr.generic and _post_names(rr, posts, subj.post_id, n):
+        # An entity only the post (or description) names, that the coin's name does not
+        # echo, is the post's context, not the coin: "Magic Internet Cat" read as Elon Musk,
+        # "Capi" as SpaceX, "Stoic Ibex" as Donald Trump (2026-12-09 teacher set: 23 of 46
+        # wrong entity referents). A subject the post gives by the coin's own name (its
+        # cashtag, a quoted or "named" phrase, a capitalised name) wins over it.
+        context_only = (
+            rr is not None
+            and not rr.generic
+            and set(rr.supported_by) <= {"x", "description"}
+            and subj.how != "window"
+            and not _label_echoes(rr.label, n)
+        )
+        if context_only:
+            use = True
+        elif use and rr is not None and not rr.generic and _post_names(rr, posts, subj.post_id, n):
             # the same post names the read's entity ("Peanut the squirrel did nothing
             # wrong" for Did Nothing Wrong): the post is about it, so it stays the referent
             use = False
@@ -2176,6 +2199,18 @@ def _post_subject(
         generic=False,
         post_id=subj.post_id,
     )
+
+
+def _label_echoes(label: str, n: Normalized) -> bool:
+    """The coin's name or ticker repeats a word of the label ("Elonius" for Elon Musk is
+    echoed through the compact name; "Magic Internet Cat" does not echo Elon Musk)."""
+    base = re.sub(r"\s*\([^)]*\)\s*$", "", label)
+    words = {w for w in _words(base) if len(w) >= 3} - _LABEL_STOP
+    if not words:
+        return True
+    compact = n.name_compact or ""
+    tick = (n.ticker or "").casefold()
+    return any(w in compact or (len(tick) >= 3 and (w in tick or tick in w)) for w in words)
 
 
 def _post_names(rr: ReferentRead, posts: list[xsubject.Post], post_id: str, n: Normalized) -> bool:
