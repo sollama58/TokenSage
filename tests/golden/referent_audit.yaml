@@ -838,6 +838,50 @@ cases:
       posted_s_before: 30
     expect: {referent_not: [Elon]}
 
+  # Rules 0.40.0: an entity that is also trending is still only the post's context.
+  - id: teacher_terafab_not_elon
+    audit: t-b01-terafab
+    pattern: incidental
+    name: Terafab
+    symbol: TERAFAB
+    description: Elon Musk is building the biggest building on Earth to produce AI chips.
+    trending:
+      - {term: elon musk, source: gtrends, spike: 3, views: 100}
+    x:
+      text: "Terafab is one of the biggest projects in human history. Elon Musk is literally building the biggest building on Earth, and we still don't have a runner for it"
+      author: someone
+      followers: 3000
+      posted_s_before: 60
+    expect: {referent: Terafab, referent_not: [Elon]}
+
+  # Rules 0.40.0: a post's opening sentence is not the subject of a coin with a name of its own.
+  - id: teacher_crapto_not_lead_clause
+    audit: t-b01-crapto
+    pattern: post_subject
+    name: Crapto
+    symbol: CRAPTO
+    x:
+      text: "'BTC and most of crypto have lost their way,' the billionaire investor wrote in a viral post. https://go.f-st.co/se54jrj"
+      author: FastCompany
+      author_name: Fast Company
+      followers: 1970000
+      posted_s_before: 19600
+    expect: {referent: Crapto, label_not: ["BTC and most of crypto have lost their way,"]}
+
+  # Rules 0.40.0: the post quotes the coin's whole name; one piece of it ("SOL") is not the
+  # subject.
+  - id: teacher_sol_brothers_not_solana
+    audit: t-b19-solbrothers
+    pattern: incidental
+    name: SOL BROTHERS
+    symbol: BROTHERS
+    x:
+      text: 'Solana made their own AI studio??? Called "SOL BROTHERS" and it even runs their live show'
+      author: someone
+      followers: 5000
+      posted_s_before: 60
+    expect: {referent: Sol Brothers, label_not: [Solana]}
+
   # ------------------------------------------------------------------ controls (judged right)
   - id: control_elonius
     audit: a022

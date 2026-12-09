@@ -2128,7 +2128,8 @@ def _post_subject(
     post's subject (source "x"): a phrase the coin's name or ticker repeats ("Luna", "Ping
     Ping", "mouse in a theater") replaces a kind-only read, a weak guess, a coin matched by
     the ticker alone or a title-only Wikipedia hit; the post's lead clause replaces only a
-    kind-only read that the post itself gave."""
+    kind-only read that the post itself gave, and only for a coin whose name is everyday
+    words (any other coin is read as its own name)."""
     posts = _subject_posts(inp, xa)
     subj = xsubject.find(posts, n, k) if posts else None
     if subj is None or not subj.matched:
@@ -2151,15 +2152,29 @@ def _post_subject(
         # echo, is the post's context, not the coin: "Magic Internet Cat" read as Elon Musk,
         # "Capi" as SpaceX, "Stoic Ibex" as Donald Trump (2026-12-09 teacher set: 23 of 46
         # wrong entity referents). A subject the post gives by the coin's own name (its
-        # cashtag, a quoted or "named" phrase, a capitalised name) wins over it.
+        # cashtag, a quoted or "named" phrase, a capitalised name) wins over it. An entity
+        # that is merely trending as well (Elon Musk for "Terafab") is still only context.
         context_only = (
             rr is not None
             and not rr.generic
-            and set(rr.supported_by) <= {"x", "description"}
+            and set(rr.supported_by) <= {"x", "description", "trend"}
             and subj.how != "window"
             and not _label_echoes(rr.label, n)
         )
-        if context_only:
+        # The post quotes, names or capitalises the coin's whole name ("Sol Brothers",
+        # "Muskrats", "Santa Paws Token") and the read only borrows one piece of it ("SOL" read
+        # as Solana, "Musk" inside Muskrats): the post's subject is the coin. A read the
+        # ticker gives (GME for GameStop) or a name word that is the entity stays.
+        # Rules 0.40.0, teacher set 2026-12-09.
+        full_name = (
+            rr is not None
+            and not rr.generic
+            and "symbol" not in rr.supported_by
+            and subj.how != "window"
+            and _subject_is_name(subj.label, n, k)
+            and not _label_whole_word(rr.label, n)
+        )
+        if context_only or full_name:
             use = True
         elif use and rr is not None and not rr.generic and _post_names(rr, posts, subj.post_id, n):
             # the same post names the read's entity ("Peanut the squirrel did nothing
@@ -2170,6 +2185,15 @@ def _post_subject(
         conf = float(cfg.get("lead_confidence", 0.45))
     if not use:
         return rr
+    if not subj.matched:
+        # A post's opening clause is not a subject ("Visual representation of the 191 people
+        # who...", "> search any coin by name"): a coin with a name of its own (Jellykit,
+        # Crapto, This stupid motherfucker) is that name; only a name of everyday words
+        # ("Just A Pill", "peg") keeps the clause. Rules 0.40.0, teacher set 2026-12-09:
+        # 24 of 28 lead-clause labels were wrong.
+        own = _self_named(agg, n, k, f"named for itself; its post opens: {subj.label}")
+        if own is not None:
+            return own
     theme = _theme(agg, float(k.scoring.get("generic_referent_min_category", 0.2)))
     if rr is not None and rr.generic:
         kind = rr.kind
@@ -2213,8 +2237,9 @@ def _own_name_over_context(
     """A named entity only the post or description gives, that the coin's name does not
     echo, when the post offers no subject of its own: the coin is its own name, the entity
     only its context ("ELON MAGIC INTERNET CAT??" for Magic Internet Cat; "QCOIN" with a post
-    about IBM). Rules 0.39.0, teacher set 2026-12-09. None: keep the read."""
-    if rr is None or rr.generic or not set(rr.supported_by) <= {"x", "description"}:
+    about IBM). Rules 0.39.0 (0.40.0: also an entity that is trending), teacher set
+    2026-12-09. None: keep the read."""
+    if rr is None or rr.generic or not set(rr.supported_by) <= {"x", "description", "trend"}:
         return None
     if _label_echoes(rr.label, n) or not n.name_raw or not n.name_raw.strip():
         return None
@@ -2230,6 +2255,27 @@ def _own_name_over_context(
     own = [t for t in n.name_tokens if len(t) >= 3 and t not in filler]
     if not own or (len(own) == 1 and own[0] in common):
         return None  # "Best" names nothing: the entity may well be the story
+    desc = f"named for itself; its post or description mentions {rr.label}"
+    return _self_named(agg, n, k, desc, distinctive=False)
+
+
+def _self_named(
+    agg: Aggregated, n: Normalized, k: Knowledge, desc: str, *, distinctive: bool = True
+) -> ReferentRead | None:
+    """The coin's own name as its referent (source "name"). With `distinctive`, only a name
+    that is more than everyday words: a word outside the common-English list ("Crapto",
+    "Microrubels") or one run-together coinage ("Jellykit", "RegScript"). None otherwise."""
+    if not n.name_raw or not n.name_raw.strip():
+        return None
+    cfg = dict(k.rules.get("x_subject") or {})
+    if distinctive:
+        filler = {str(w).casefold() for w in cfg.get("filler") or []}
+        common = segment.common_words(k)
+        own = [t for t in n.name_tokens if len(t) >= 3 and t not in filler]
+        compact = n.name_compact or ""
+        coined = " " not in n.name_raw.strip() and len(compact) >= 5 and compact not in common
+        if not coined and all(t in common for t in own):
+            return None
     theme = _theme(agg, float(k.scoring.get("generic_referent_min_category", 0.2)))
     kind = "other"
     if theme is not None:
@@ -2239,12 +2285,30 @@ def _own_name_over_context(
     return ReferentRead(
         label=label,
         kind=kind,
-        desc=f"named for itself; its post or description mentions {rr.label}",
+        desc=desc,
         source="name",
         confidence=round(float(cfg.get("lead_confidence", 0.45)), 3),
         supported_by=["name"],
         generic=False,
     )
+
+
+def _subject_is_name(label: str, n: Normalized, k: Knowledge) -> bool:
+    """The post's subject is the coin's whole name, filler aside ("Santa Paws Token" for
+    Santa Paws Token, "Muskrats" for The Muskrats)."""
+    cfg = dict(k.rules.get("x_subject") or {})
+    filler = {str(w).casefold() for w in cfg.get("filler") or []}
+    own = {t for t in n.name_tokens if t not in filler}
+    words = set(_words(label)) - filler
+    return bool(own) and own <= words and words <= own
+
+
+def _label_whole_word(label: str, n: Normalized) -> bool:
+    """A word of the label is a whole word of the coin's name ("Stark Inu" for Starknet is
+    not; "Elon Cat" for Elon Musk is)."""
+    base = re.sub(r"\s*\([^)]*\)\s*$", "", label)
+    words = {w for w in _words(base) if len(w) >= 3} - _LABEL_STOP
+    return bool(words & set(n.name_tokens))
 
 
 def _label_echoes(label: str, n: Normalized) -> bool:
