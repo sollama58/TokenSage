@@ -59,6 +59,10 @@ lineage:
   logo_scan_days: 7               # logo near-duplicates are searched this far back
   logo_reused_min: 3              # flag logo_reused at this many other coins in 24 h
   inherit_factor: 0.8             # a copy with no theme of its own inherits the original's
+  # Since rules 0.38.0 a logo-only copy (neither name nor ticker agrees) inherits nothing
+  # unless its logo is this close (scoring logo_phash_same): an edited stock picture is
+  # often reused for another subject (teacher set 2026-12-09).
+  inherit_logo_max_distance: 8
   # Since rules 0.30.0 a namesake is a copy (copy_of, the lineage original, inheritance) only
   # when its name agrees or its logo is a near-duplicate (pHash distance <= scoring
   # logo_phash_edited). A shared ticker alone is a collision: counted (siblings, rank,

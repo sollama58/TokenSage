@@ -177,6 +177,28 @@ def test_a_copy_inherits_the_referent_with_its_own_support() -> None:
     assert "animal/cat" in dict(own.agg.categories)
 
 
+def test_a_loose_logo_only_copy_inherits_nothing() -> None:
+    """Rules 0.38.0 (teacher set 2026-12-09): an edited logo alone (pHash distance up to
+    logo_phash_edited) still makes a copy, but its original's subject is not this coin's:
+    $COPEX was read as Warren Buffett through a frog logo 14 bits from $BUFFETT's."""
+    prior = PriorRead(
+        categories=[("celebrity", 0.9)],
+        referent=ReferentCandidate("Warren Buffett", "person", None, "analysis", 0.8),
+    )
+    loose = [_logo("o", 3, LOGO ^ 0x3FFF, name="BuffettCoin", sym="BUFFETT")]  # 14 bits
+    ctx = DbContext(image_candidates=loose, originals={"o": prior})
+    out = _run("Mystery", "MYST", ctx, logo=True)
+    assert out.lineage is not None and out.lineage.original is not None  # still a copy
+    assert out.lineage.original.image_distance == 14
+    assert out.agg.referent is None or out.agg.referent.label != "Warren Buffett"
+    assert "celebrity" not in dict(out.agg.categories)
+    # a near-identical logo is the same picture: it inherits
+    close = [_logo("o", 3, LOGO ^ 0b111, name="BuffettCoin", sym="BUFFETT")]  # 3 bits
+    ctx = DbContext(image_candidates=close, originals={"o": prior})
+    out = _run("Mystery", "MYST", ctx, logo=True)
+    assert out.agg.referent is not None and out.agg.referent.label == "Warren Buffett"
+
+
 def test_a_placeholder_referent_is_never_inherited() -> None:
     prior = PriorRead(
         referent=ReferentCandidate("current pump.fun meta: Blorbo", "meme", None, "meta", 0.5)
