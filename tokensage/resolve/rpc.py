@@ -9,6 +9,9 @@ import httpx
 
 from tokensage.net import metrics
 
+# The newest transaction format getTransaction may return; see SolanaRpc.get_transaction.
+MAX_TRANSACTION_VERSION = 1
+
 
 class RpcError(Exception):
     def __init__(
@@ -138,6 +141,11 @@ class SolanaRpc:
         return await self.call("getSignaturesForAddress", [address, opts]) or []
 
     async def get_transaction(self, signature: str) -> dict | None:
+        """Version 1 transactions appear on mainnet (Helius credit audit 2026-12-15: 26 of 50
+        recent Pump.fun program transactions). Asked for at most version 0, the RPC answers one
+        with -32015 instead of the transaction: from 2026-12-02 that failed about half the
+        creation-time walks, each billed, each repeated on the coin's next read. The fields read
+        here (blockTime, meta.logMessages) are the same in every version."""
         return await self.call(
             "getTransaction",
             [
@@ -145,7 +153,7 @@ class SolanaRpc:
                 {
                     "encoding": "json",
                     "commitment": self.commitment,
-                    "maxSupportedTransactionVersion": 0,
+                    "maxSupportedTransactionVersion": MAX_TRANSACTION_VERSION,
                 },
             ],
         )
